@@ -1,26 +1,28 @@
 import base64
-import numpy as np
+import os
+import traceback
+
 import cv2
-from fastapi import FastAPI, WebSocket, APIRouter
-from pathlib import Path
+import numpy as np
 import torch
+from fastapi import APIRouter, FastAPI, WebSocket
+
 from models.common import DetectMultiBackend
 from utils.general import non_max_suppression, scale_boxes
 from utils.torch_utils import select_device
-import traceback
-import os
 
 app = FastAPI()
 
 api_router = APIRouter(prefix="/api/v1")
 ktp_router = APIRouter(prefix="/ktp")
 
-weights = os.environ.get('MODEL_PATH', 'runs/train/exp8/weights/best.pt')
-device = select_device('')
+weights = os.environ.get("MODEL_PATH", "runs/train/exp8/weights/best.pt")
+device = select_device("")
 model = DetectMultiBackend(weights, device=device, dnn=False, data=None, fp16=False)
 stride = model.stride
 imgsz = (640, 640)
 model.eval()
+
 
 def process_image(img):
     img_resized = letterbox(img, imgsz, stride=stride, auto=True)[0]
@@ -31,6 +33,7 @@ def process_image(img):
     if img_tensor.ndimension() == 3:
         img_tensor = img_tensor.unsqueeze(0)
     return img_tensor
+
 
 def letterbox(im, new_shape=(640, 640), color=(114, 114, 114), auto=True, scaleFill=False, scaleup=True, stride=32):
     shape = im.shape[:2]
@@ -57,6 +60,7 @@ def letterbox(im, new_shape=(640, 640), color=(114, 114, 114), auto=True, scaleF
     im = cv2.copyMakeBorder(im, top, bottom, left, right, cv2.BORDER_CONSTANT, value=color)
     return im, ratio, (dw, dh)
 
+
 @ktp_router.websocket("/ws")
 async def websocket_endpoint(websocket: WebSocket):
     await websocket.accept()
@@ -81,7 +85,7 @@ async def websocket_endpoint(websocket: WebSocket):
                 pred[:, :4] = scale_boxes(img_tensor.shape[2:], pred[:, :4], img.shape).round()
                 x1, y1, x2, y2, conf, cls = pred[0].cpu().numpy()
 
-                w, h = img.shape[1], img.shape[0]
+                w, _h = img.shape[1], img.shape[0]
                 box_w, box_h = x2 - x1, y2 - y1
                 cx, cy = (x1 + x2) / 2, (y1 + y2) / 2
 
@@ -104,7 +108,7 @@ async def websocket_endpoint(websocket: WebSocket):
                     "conf": float(conf),
                     "center": [float(cx), float(cy)],
                     "box_size": [float(box_w), float(box_h)],
-                    "message": msg
+                    "message": msg,
                 }
             else:
                 result = {"message": "KTP TIDAK TERDETEKSI"}
@@ -117,11 +121,13 @@ async def websocket_endpoint(websocket: WebSocket):
             await websocket.send_json({"error": str(e), "detail": error_detail})
             continue
 
+
 api_router.include_router(ktp_router)
 app.include_router(api_router)
 
 if __name__ == "__main__":
     import uvicorn
+
     print(f"Model loaded: {weights}")
     print(f"Device: {device}")
     print(f"Model stride: {stride}")
